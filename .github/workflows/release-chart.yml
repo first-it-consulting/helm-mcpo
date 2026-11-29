@@ -5,6 +5,10 @@ on:
     branches:
       - main
       - master
+    # A v* tag publishs the chart on its own, so a release no longer needs someone
+    # to click "Run workflow". Manual dispatch stays as the fallback.
+    tags:
+      - 'v*'
     paths:
       - 'Chart.yaml'
       - 'values.yaml'
@@ -38,6 +42,23 @@ jobs:
         run: |
           git config --global user.name "${{ github.actor }}"
           git config --global user.email "${{ github.actor }}@users.noreply.github.com"
+
+      # The release below is named after Chart.yaml, not after the ref that
+      # triggered the run, so on a tag push the two have to be checked against
+      # each other. Without this, pushing a tag that does not match Chart.yaml
+      # would happily publish (and tag a GitHub Release as) whatever version the
+      # file happens to say, and the tag that was pushed would be a lie.
+      - name: Check the tag matches the chart version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          CHART_VERSION=$(grep "^version:" Chart.yaml | awk '{print $2}')
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${TAG}" != "v${CHART_VERSION}" ]; then
+            echo "Refusing to publish: tag '${TAG}' does not match Chart.yaml version '${CHART_VERSION}'."
+            echo "Bump version: in Chart.yaml (and appVersion if it tracks the upstream image), commit, then tag the result."
+            exit 1
+          fi
+          echo "Tag ${TAG} matches Chart.yaml version ${CHART_VERSION}"
 
       - name: Get chart version
         id: get_version
